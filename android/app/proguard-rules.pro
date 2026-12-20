@@ -1,0 +1,4 @@
+-dontwarn org.jetbrains.annotations.**
+-keep class com.raza.propfirm.data.** { *; }
+-keepattributes *Annotation*, InnerClasses
+-keepclassmembers class kotlinx.serialization.json.** { *** Companion; }
