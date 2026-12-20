@@ -1,0 +1,24 @@
+# Build and toolchains
+.tooling/
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+.gradle/
+.kotlin/
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Local data and secrets
+backend/data/
+backend/.env
+*.db
+*.sqlite3
+firebase-service-account.json
+
+# OS
+.DS_Store
