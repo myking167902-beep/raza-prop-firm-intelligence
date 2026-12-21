@@ -9,6 +9,7 @@ import com.raza.propfirm.data.CommunityDto
 import com.raza.propfirm.data.DashboardDto
 import com.raza.propfirm.data.FirmDetailDto
 import com.raza.propfirm.data.MonitorStatusDto
+import com.raza.propfirm.data.OfflineData
 import com.raza.propfirm.data.Prefs
 import com.raza.propfirm.data.ProtectionDto
 import com.raza.propfirm.data.Repository
@@ -33,6 +34,7 @@ data class UiState(
     val firmDetails: Map<String, FirmDetailDto> = emptyMap(),
     val error: String? = null,
     val offline: Boolean = false,
+    val snapshotAt: String? = null,
     val lastSync: Long? = null,
     val runningJob: String? = null,
     val toast: String? = null,
@@ -57,13 +59,54 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     private val _state = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = _state
 
+    /** Rules bundled in the APK, used when no backend server is reachable. */
+    private val snapshot = OfflineData.load(app)
+
+    private fun usesDefaultBackend(): Boolean {
+        val url = prefs.baseUrl.trim()
+        return url.isBlank() || url.contains("10.0.2.2")
+    }
+
     init {
-        _state.update { it.copy(dashboard = repo.cachedDashboard(), loading = true) }
+        _state.update {
+            it.copy(
+                dashboard = repo.cachedDashboard() ?: snapshot?.dashboard,
+                alerts = snapshot?.alerts ?: emptyList(),
+                snapshotAt = snapshot?.generatedAt,
+                loading = true,
+            )
+        }
         refresh()
+    }
+
+    /** Use the rules bundled in the APK. Nothing here is invented. */
+    private fun applySnapshot(reason: String) {
+        val snap = snapshot
+        _state.update {
+            it.copy(
+                loading = false,
+                refreshing = false,
+                dashboard = snap?.dashboard ?: it.dashboard,
+                alerts = if (snap != null) snap.alerts else it.alerts,
+                offline = true,
+                snapshotAt = snap?.generatedAt,
+                error = if (snap == null) {
+                    "No backend and no stored snapshot. Set the backend address in Settings."
+                } else reason,
+            )
+        }
     }
 
     fun refresh() {
         viewModelScope.launch {
+            if (usesDefaultBackend()) {
+                applySnapshot(
+                    "Offline mode: this phone has no backend address yet, so the app shows the " +
+                        "verified rules stored inside it. Add your backend address in Settings for " +
+                        "the daily live check."
+                )
+                return@launch
+            }
             _state.update { it.copy(refreshing = true, error = null) }
             var failures = 0
             val dashboard = runCatching { repo.dashboard() }
@@ -78,6 +121,13 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
             val monitor = runCatching { repo.monitorStatus() }.getOrNull()
             val sources = runCatching { repo.sourceHealth() }.getOrElse { emptyList() }
 
+            if (dashboard == null) {
+                applySnapshot(
+                    "Cannot reach the backend. Showing the verified rules stored inside the app."
+                )
+                return@launch
+            }
+
             _state.update {
                 it.copy(
                     loading = false,
@@ -90,11 +140,9 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     alerts = alerts,
                     monitor = monitor,
                     sources = sources,
-                    offline = dashboard == null,
-                    error = if (dashboard == null) {
-                        "Cannot reach the intelligence backend. Showing the last saved snapshot."
-                    } else null,
-                    lastSync = if (dashboard == null) it.lastSync else System.currentTimeMillis(),
+                    offline = false,
+                    error = null,
+                    lastSync = System.currentTimeMillis(),
                 )
             }
         }
@@ -102,6 +150,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
 
     fun loadFirm(slug: String, force: Boolean = false) {
         if (!force && _state.value.firmDetails.containsKey(slug)) return
+        val offlineMode = _state.value.offline || usesDefaultBackend()
+        if (offlineMode) {
+            val bundled = snapshot?.firms?.get(slug)
+            if (bundled != null) {
+                _state.update {
+                    it.copy(
+                        firmDetails = it.firmDetails + (slug to bundled),
+                        offline = true,
+                        snapshotAt = snapshot.generatedAt,
+                    )
+                }
+                return
+            }
+        }
         viewModelScope.launch {
             _state.update { it.copy(refreshing = true) }
             runCatching { repo.firm(slug) }
@@ -109,8 +171,20 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
                     _state.update { s -> s.copy(firmDetails = s.firmDetails + (slug to detail), refreshing = false, error = null) }
                 }
                 .onFailure { e ->
+                    val bundled = snapshot?.firms?.get(slug)
                     _state.update {
-                        it.copy(refreshing = false, error = "Firm data not available: ${e.message ?: "network error"}")
+                        if (bundled != null) {
+                            it.copy(
+                                firmDetails = it.firmDetails + (slug to bundled),
+                                refreshing = false, offline = true,
+                                snapshotAt = snapshot.generatedAt, error = null,
+                            )
+                        } else {
+                            it.copy(
+                                refreshing = false,
+                                error = "Firm data not available: ${e.message ?: "network error"}"
+                            )
+                        }
                     }
                 }
         }
