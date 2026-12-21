@@ -1,7 +1,19 @@
 package com.raza.propfirm.data
 
 import android.content.Context
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+
+/** One bundled snapshot of the current verified rules, changes and alerts. */
+@Serializable
+data class SnapshotDto(
+    @SerialName("generated_at") val generatedAt: String = "",
+    val note: String = "",
+    val dashboard: DashboardDto = DashboardDto(),
+    val firms: Map<String, FirmDetailDto> = emptyMap(),
+    val alerts: List<AlertDto> = emptyList(),
+)
 
 /**
  * The APK ships with a snapshot of the last verified official rule text for the
