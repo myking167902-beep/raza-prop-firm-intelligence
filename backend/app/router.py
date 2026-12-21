@@ -22,6 +22,13 @@ router = APIRouter(prefix="/api/v1")
 settings = get_settings()
 
 
+def _aware(value: datetime | None) -> datetime | None:
+    """SQLite returns naive datetimes. Treat them as UTC."""
+    if value is not None and value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value
+
+
 @router.get("/dashboard", response_model=DashboardOut)
 def dashboard(db: Session = Depends(get_db)):
     firms = db.scalars(select(Firm).order_by(Firm.id)).all()
@@ -79,7 +86,11 @@ def dashboard(db: Session = Depends(get_db)):
             } if latest_change else None,
             "sources_total": len(sources),
             "sources_ok": sum(1 for s in sources if s.last_status == "ok"),
+            "rules_documented": db.scalar(select(func.count(RuleItem.id)).where(
+                RuleItem.firm_id == firm.id, RuleItem.active.is_(True))) or 0,
         })
+
+    official_finished = _aware(official_run.finished_at) if official_run else None
 
     return {
         "brand": "RAZA PROP FIRM INTELLIGENCE",
@@ -87,21 +98,21 @@ def dashboard(db: Session = Depends(get_db)):
         "total_funded_capital": total,
         "active_funded_accounts": len(accounts),
         "official_monitoring": {
-            "state": "live" if official_run and official_run.finished_at and
-                     (datetime.now(timezone.utc) - official_run.finished_at).days < 2 else "scheduled",
+            "state": "live" if official_finished and
+                     (datetime.now(timezone.utc) - official_finished).days < 2 else "scheduled",
             "schedule": f"{settings.daily_rule_hour:02d}:{settings.daily_rule_minute:02d} PKT daily",
-            "last_success": official_run.finished_at if official_run else None,
+            "last_success": official_finished,
         },
         "trustpilot_monitoring": {
             "state": "weekly",
             "schedule": f"Monday {settings.weekly_trustpilot_hour:02d}:{settings.weekly_trustpilot_minute:02d} PKT",
-            "last_success": tp_run.finished_at if tp_run else None,
+            "last_success": _aware(tp_run.finished_at) if tp_run else None,
         },
         "new_official_updates": new_changes,
         "new_community_warnings": new_warnings,
-        "last_successful_check": last_run.finished_at if last_run else last_ok,
+        "last_successful_check": _aware(last_run.finished_at) if last_run else _aware(last_ok),
         "firms": firm_payloads,
-        "disclaimer": protection.assess_all(db)[0]["disclaimer"] if firms else "",
+        "disclaimer": assessments.get(firms[0].slug, {}).get("disclaimer", "") if firms else "",
     }
 
 
@@ -162,7 +173,7 @@ def firm_detail(slug: str, db: Session = Depends(get_db)):
             {"category": r.category, "body": r.body, "source_url": r.source_url,
              "first_seen": r.first_seen, "last_seen": r.last_seen, "active": r.active}
             for r in db.scalars(select(RuleItem).where(
-                RuleItem.firm_id == firm.id, RuleItem.active.is_(True)).limit(200)).all()
+                RuleItem.firm_id == firm.id, RuleItem.active.is_(True)).limit(600)).all()
         ],
         "sources": [
             {"url": s.url, "label": s.label, "kind": s.kind, "last_status": s.last_status,
