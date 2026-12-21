@@ -29,28 +29,39 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      - name: Fetch the rule snapshot
+        run: |
+          mkdir -p android/app/src/main/assets
+          curl --fail --silent --show-error --location \
+            "https://raza-rule-snapshot-oa1dnq-preview.freebuff.site/snapshot.json" \
+            --output android/app/src/main/assets/snapshot.json
+          python3 -c "import json;d=json.load(open('android/app/src/main/assets/snapshot.json'));print('firms:',len(d['firms']),'rules:',sum(len(f['rules']) for f in d['firms'].values()))"
+
       - name: Build the release APK
         working-directory: android
         run: gradle --no-daemon :app:assembleRelease
 
       - name: Rename the APK
-        run: cp android/app/build/outputs/apk/release/app-release.apk raza-intelligence-1.0.0.apk
+        run: cp android/app/build/outputs/apk/release/app-release.apk raza-intelligence-1.0.1.apk
 
       - name: Publish the release with the APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: RAZA PROP FIRM INTELLIGENCE v1.0.0
+          tag_name: v1.0.1
+          name: RAZA PROP FIRM INTELLIGENCE v1.0.1
           body: |
             Android release build for the five funded prop firm accounts.
 
             Total funded capital: $220,000.
             Accounts: FundingPips, FundedNext, The5ers, Alpha Capital Group, Maven.
 
+            New in 1.0.1: the current verified rules of each firm are stored inside
+            the APK. Open a firm and tap RULES to read its own rule text, with the
+            official page it came from. No server is needed for this.
+
             This APK is signed with a debug key. Install it on your own phone only.
-            The app shows official rule text, detected changes and public reports.
             It does not guarantee a payout and does not verify live trading.
-          files: raza-intelligence-1.0.0.apk
+          files: raza-intelligence-1.0.1.apk
           draft: false
           prerelease: false
         env:
