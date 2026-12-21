@@ -1,0 +1,57 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "android/**"
+      - ".github/workflows/build-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Build the release APK
+        working-directory: android
+        run: gradle --no-daemon :app:assembleRelease
+
+      - name: Rename the APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk raza-intelligence-1.0.0.apk
+
+      - name: Publish the release with the APK
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: RAZA PROP FIRM INTELLIGENCE v1.0.0
+          body: |
+            Android release build for the five funded prop firm accounts.
+
+            Total funded capital: $220,000.
+            Accounts: FundingPips, FundedNext, The5ers, Alpha Capital Group, Maven.
+
+            This APK is signed with a debug key. Install it on your own phone only.
+            The app shows official rule text, detected changes and public reports.
+            It does not guarantee a payout and does not verify live trading.
+          files: raza-intelligence-1.0.0.apk
+          draft: false
+          prerelease: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
